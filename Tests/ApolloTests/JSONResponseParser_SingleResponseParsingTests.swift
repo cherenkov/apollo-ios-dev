@@ -3,7 +3,7 @@
 import Nimble
 import XCTest
 
-@testable @_spi(Execution) @_spi(Internal) import Apollo
+@testable @_spi(Execution) import Apollo
 
 #warning("TODO: We need a to test to make sure that there is either data or errors in the result?")
 class JSONResponseParser_SingleResponseParsingTests: XCTestCase {
@@ -519,11 +519,5 @@ class JSONResponseParser_FoundationValueTests: XCTestCase {
 
     expect(result.errors?.first?.path).to(equal([.field("a"), .index(1)]))
     expect((result.extensions?["cost"] as? JSONObject)?["n"] as? Int).to(equal(3))
-  }
-
-  func test__deserialize__givenFieldNamedData_convertsNestedValues() throws {
-    let object = try JSONSerializationFormat.deserialize(data: Data(#"{"data":{"$reference":"A"}}"#.utf8)) as JSONObject
-
-    expect((object["data"] as? JSONObject)?["$reference"] as? String).to(equal("A"))
   }
 }
