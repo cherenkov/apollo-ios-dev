@@ -125,10 +125,10 @@ extension JSONResponseParser {
     fileprivate func makeResult(
       executor: ((any Deferrable.Type) async throws -> (data: DataDict?, dependentKeys: Set<CacheKey>?))
     ) async throws -> IncrementalGraphQLResult {
-      guard let path = base.responseBody["path"] as? [JSONValue] else {
+      guard let path = base.metadata["path"] as? [JSONValue] else {
         throw IncrementalResponseError.missingPath
       }
-      guard let label = base.responseBody["label"] as? String else {
+      guard let label = base.metadata["label"] as? String else {
         throw IncrementalResponseError.missingLabel
       }
 

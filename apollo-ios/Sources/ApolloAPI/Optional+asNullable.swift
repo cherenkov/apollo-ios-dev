@@ -34,6 +34,11 @@ extension Optional where Wrapped: Sendable {
 
   @usableFromInline
   func unwrapAsNullable(nullIfNil: Bool = false) -> GraphQLNullable<Wrapped> {
+    if case .some(let value) = self {
+      let type = Swift.type(of: value as Any) as Any.Type
+      if type == String.self || type == JSONObject.self || type == [JSONValue].self { return .some(value) }
+      if type is AnyClass { return value is NSNull ? .null : .some(value) }
+    }
     switch self {
     case .none: return nullIfNil ? .null : .none
 

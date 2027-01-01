@@ -432,10 +432,10 @@ public final class GraphQLExecutor<Source: GraphQLExecutionSource> {
       return PossiblyDeferred { try accumulator.accept(scalar: value, info: fieldInfo) }
 
     case let (.some(value), .customScalar):
-      return PossiblyDeferred { try accumulator.accept(customScalar: value, info: fieldInfo) }
+      return PossiblyDeferred { try accumulator.accept(customScalar: JSONContainer.boxed(value), info: fieldInfo) }
 
     case let (.some(value), .list(innerType)):
-      guard let array = value as? [JSONValue] else {
+      guard let array = JSONContainer.array(value) else {
         return PossiblyDeferred { throw JSONDecodingError.wrongType }
       }
 
@@ -472,7 +472,7 @@ public final class GraphQLExecutor<Source: GraphQLExecutionSource> {
       }
 
     case let (.some(value), .object(rootSelectionSetType)):
-      guard let object = value as! AnyHashable as? Source.RawObjectData else {
+      guard let object = (JSONContainer.object(value) as? Source.RawObjectData) ?? (value as! AnyHashable as? Source.RawObjectData) else {
         return PossiblyDeferred { throw JSONDecodingError.wrongType }
       }
 
