@@ -29,12 +29,8 @@ public final class JSONSerializationFormat {
   }
 
   /// Deserializes a response body, leaving the containers in its `data` entry for ``JSONContainer`` to open.
-  class func deserializeResponseBody(data: Data) throws -> JSONObject {
-    let value = try deserializeJSONValue(data: data)
-    guard let body = JSONContainer.object(value) else {
-      throw JSONDecodingError.couldNotConvert(value: value, to: JSONObject.self)
-    }
-    return body
+  class func deserializeResponseBody(data: Data) throws -> JSONObject? {
+    JSONContainer.object(try deserializeJSONValue(data: data))
   }
 }
 
@@ -53,10 +49,7 @@ enum JSONContainer {
   static func array(_ value: JSONValue) -> [JSONValue]? {
     guard type(of: value) is AnyClass else { return value as? [JSONValue] }
     guard let array = value as? NSArray else { return nil }
-    var result: [JSONValue] = []
-    result.reserveCapacity(array.count)
-    for element in array { result.append(self.element(element)) }
-    return result
+    return array.map(element)
   }
 
   static func boxed(_ value: JSONValue) -> JSONValue {

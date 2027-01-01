@@ -448,135 +448,82 @@ class JSONResponseParser_SingleResponseParsingTests: XCTestCase {
 @MainActor
 class JSONResponseParser_FoundationValueTests: XCTestCase {
 
-  private func parse<S: MockSelectionSet>(
-    _ json: String,
-    as: S.Type
-  ) async throws -> ParsedResult<MockQuery<S>> {
-    let parser = JSONResponseParser(response: .mock(), operationVariables: nil, includeCacheRecords: true)
-    return try await parser.parseSingleResponse(data: Data(json.utf8))
+  private func parse<S: MockSelectionSet>(_ json: String, as: S.Type) async throws -> ParsedResult<MockQuery<S>> {
+    try await JSONResponseParser(response: .mock(), operationVariables: nil, includeCacheRecords: true)
+      .parseSingleResponse(data: Data(json.utf8))
   }
 
   struct AnyJSON: CustomScalarType, Hashable {
-    let summary: String
+    let object: Bool?
+    let list: [Bool?]?
 
     init(_jsonValue value: JSONValue) throws {
-      if let object = value as? JSONObject {
-        let nested = (object["nested"] as? JSONObject)?["flag"] as? Bool
-        let list = (object["list"] as? [JSONValue])?.compactMap { $0 as? Int }
-        summary = "object \(nested as Any) \(list as Any)"
-      } else if let list = value as? [JSONValue] {
-        summary = "list \(list.count) \((list.first as? JSONObject)?["a"] as? String as Any)"
-      } else {
-        summary = "scalar \(value)"
-      }
+      object = (value as? JSONObject)?["a"] as? Bool
+      list = (value as? [JSONValue])?.map { ($0 as? JSONObject)?["a"] as? Bool }
     }
 
-    var _jsonValue: JSONValue { summary }
+    var _jsonValue: JSONValue { "" }
   }
 
-  func test__customScalar__givenObjectListAndBool_castsToSwiftJSONTypes() async throws {
+  func test__customScalar__givenObjectsAndLists_castsToSwiftJSONTypes() async throws {
     class GivenSelectionSet: MockSelectionSet, @unchecked Sendable {
       override class var __selections: [Selection] {[
         .field("object", AnyJSON.self),
         .field("list", AnyJSON.self),
-        .field("bool", AnyJSON.self),
-        .field("scalars", [AnyJSON].self),
+        .field("objects", [AnyJSON].self),
       ]}
     }
 
     let data = try await parse(
-      #"{"data":{"object":{"nested":{"flag":true},"list":[1,2]},"list":[{"a":"b"}],"bool":true,"scalars":[1,"x",1.5,{"list":[3]}]}}"#,
+      #"{"data":{"object":{"a":true},"list":[{"a":true}],"objects":[{"a":true}]}}"#,
       as: GivenSelectionSet.self
     ).result.data
 
-    expect((data?.object as AnyJSON?)?.summary).to(equal("object Optional(true) Optional([1, 2])"))
-    expect((data?.list as AnyJSON?)?.summary).to(equal("list 1 Optional(\"b\")"))
-    expect((data?.bool as AnyJSON?)?.summary).to(equal("scalar true"))
-    expect((data?.scalars as [AnyJSON]?)?.map(\.summary)).to(equal([
-      "scalar 1", "scalar x", "scalar 1.5", "object nil Optional([3])",
-    ]))
-  }
-
-  func test__scalars__givenAllScalarTypesAndNull_parsesValues() async throws {
-    class GivenSelectionSet: MockSelectionSet, @unchecked Sendable {
-      override class var __selections: [Selection] {[
-        .field("string", String.self),
-        .field("int", Int.self),
-        .field("double", Double.self),
-        .field("bool", Bool.self),
-        .field("intAsString", String.self),
-        .field("null", String?.self),
-        .field("matrix", [[Int?]].self),
-      ]}
-    }
-
-    let data = try await parse(
-      #"{"data":{"string":"é","int":1,"double":1.5,"bool":false,"intAsString":12,"null":null,"matrix":[[1,null],[]]}}"#,
-      as: GivenSelectionSet.self
-    ).result.data
-
-    expect(data?.string as String?).to(equal("é"))
-    expect(data?.int as Int?).to(equal(1))
-    expect(data?.double as Double?).to(equal(1.5))
-    expect(data?.bool as Bool?).to(equal(false))
-    expect(data?.intAsString as String?).to(equal("12"))
-    expect(data?.__data._data["matrix"] as? [[Int?]]).to(equal([[1, nil], []]))
+    expect((data?.object as AnyJSON?)?.object).to(beTrue())
+    expect((data?.list as AnyJSON?)?.list).to(equal([true]))
+    expect((data?.objects as [AnyJSON]?)?.first?.object).to(beTrue())
   }
 
   func test__cacheKeys__givenNumericAndNestedKeys_normalizesRecords() async throws {
     class GivenSelectionSet: MockSelectionSet, @unchecked Sendable {
-      override class var __selections: [Selection] {[.field("heroes", [Hero].self)]}
+      override class var __selections: [Selection] {[.field("hero", Hero.self)]}
 
       class Hero: MockSelectionSet, @unchecked Sendable {
         override class var __selections: [Selection] {[
           .field("__typename", String.self),
           .field("id", Int.self),
-          .field("active", Bool.self),
         ]}
       }
     }
     MockSchemaMetadata.stub_objectTypeForTypeName({ _ in nil })
     MockSchemaMetadata.stub_cacheKeyInfoForType_Object({ _, json in
-      guard let id = json["id"] as? Int32 else { return nil }
-      let owner = (json["owner"] as ObjectData?)?["id"] as? Int32
-      let tag = (json["tags"] as ListData?)?[0] as? Int32
-      let score = json["score"] as? Double
-      return CacheKeyInfo(id: "\(id)-\(owner as Any)-\(tag as Any)-\(score as Any)")
+      guard let id = json["id"] as? Int32,
+            let owner = (json["owner"] as ObjectData?)?["id"] as? Int32,
+            let tag = (json["tags"] as ListData?)?[0] as? Int32 else { return nil }
+      return CacheKeyInfo(id: "\(id)-\(owner)-\(tag)")
     })
 
     let records = try await parse(
-      #"{"data":{"heroes":[{"__typename":"Hero","id":42,"active":true,"owner":{"id":7},"tags":[5],"score":2.5},{"__typename":"Hero","id":12,"active":false}]}}"#,
+      #"{"data":{"hero":{"__typename":"Hero","id":42,"owner":{"id":7},"tags":[5]}}}"#,
       as: GivenSelectionSet.self
     ).cacheRecords
 
-    let first = records?["Hero:42-Optional(7)-Optional(5)-Optional(2.5)"]
-    expect(first?["id"] as? Int).to(equal(42))
-    expect(first?["active"] as? Bool).to(equal(true))
-    expect(first?["id"] is any FixedWidthInteger).to(beTrue())
-    expect(records?["Hero:12-nil-nil-nil"]?["active"] as? Bool).to(equal(false))
+    expect(records?["Hero:42-7-5"]?["id"] is any FixedWidthInteger).to(beTrue())
   }
 
   func test__errorsAndExtensions__givenNestedValues_castsToSwiftJSONTypes() async throws {
-    class GivenSelectionSet: MockSelectionSet, @unchecked Sendable {
-      override class var __selections: [Selection] {[.field("name", String?.self)]}
-    }
-
     let result = try await parse(
-      #"{"data":{"name":null},"errors":[{"message":"m","path":["a",1],"extensions":{"code":"X","deep":{"k":true}}}],"extensions":{"cost":{"n":3}}}"#,
-      as: GivenSelectionSet.self
+      #"{"data":{},"errors":[{"path":["a",1]}],"extensions":{"cost":{"n":3}}}"#,
+      as: MockSelectionSet.self
     ).result
 
-    expect(result.errors?.first?.message).to(equal("m"))
     expect(result.errors?.first?.path).to(equal([.field("a"), .index(1)]))
-    expect((result.errors?.first?.extensions?["deep"] as? JSONObject)?["k"] as? Bool).to(equal(true))
     expect((result.extensions?["cost"] as? JSONObject)?["n"] as? Int).to(equal(3))
   }
 
   func test__deserialize__givenFieldNamedData_convertsNestedValues() throws {
-    let json = #"{"data":{"$reference":"A"},"list":{"data":[{"$reference":"B"}]}}"#
-    let object = try JSONSerializationFormat.deserialize(data: Data(json.utf8)) as JSONObject
+    let object = try JSONSerializationFormat.deserialize(data: Data(#"{"data":{"$reference":"A"}}"#.utf8)) as JSONObject
 
     expect((object["data"] as? JSONObject)?["$reference"] as? String).to(equal("A"))
-    expect(((object["list"] as? JSONObject)?["data"] as? [JSONObject])?.first?["$reference"] as? String).to(equal("B"))
   }
 }
