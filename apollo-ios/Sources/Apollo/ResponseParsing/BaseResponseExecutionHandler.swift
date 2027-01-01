@@ -2,7 +2,9 @@
 
 struct BaseResponseExecutionHandler: Sendable {
 
-  let responseBody: JSONObject
+  let data: JSONObject?
+  /// The entries of the response body other than `data`.
+  let metadata: JSONObject
   let rootKey: CacheReference
   let variables: GraphQLOperation.Variables?
 
@@ -11,7 +13,9 @@ struct BaseResponseExecutionHandler: Sendable {
     rootKey: CacheReference,
     variables: GraphQLOperation.Variables?
   ) {
-    self.responseBody = try! JSONObject(_jsonValue: responseBody as JSONValue)
+    var metadata = responseBody
+    self.data = metadata.removeValue(forKey: "data").flatMap(JSONContainer.object)
+    self.metadata = try! JSONObject(_jsonValue: metadata as JSONValue)
     self.rootKey = rootKey
     self.variables = variables
   }
@@ -26,13 +30,13 @@ struct BaseResponseExecutionHandler: Sendable {
     selectionSet: Data.Type,
     with accumulator: Accumulator
   ) async throws -> Accumulator.FinalResult? {
-    guard let dataEntry = responseBody["data"] as? JSONObject else {
+    guard let data else {
       return nil
     }
 
     return try await executor.execute(
       selectionSet: Data.self,
-      on: dataEntry,
+      on: data,
       withRootCacheReference: rootKey,
       variables: variables,
       accumulator: accumulator
@@ -49,14 +53,14 @@ struct BaseResponseExecutionHandler: Sendable {
     in operation: Operation.Type,
     with accumulator: Accumulator
   ) async throws -> Accumulator.FinalResult? {
-    guard let dataEntry = responseBody["data"] as? JSONObject else {
+    guard let data else {
       return nil
     }
 
     return try await executor.execute(
       selectionSet: selectionSet,
       in: Operation.self,
-      on: dataEntry,
+      on: data,
       withRootCacheReference: rootKey,
       variables: variables,
       accumulator: accumulator
@@ -68,7 +72,7 @@ struct BaseResponseExecutionHandler: Sendable {
   }
 
   func parseErrors() -> [GraphQLError]? {
-    guard let errorsEntry = self.responseBody["errors"] as? [JSONObject] else {
+    guard let errorsEntry = self.metadata["errors"] as? [JSONObject] else {
       return nil
     }
 
@@ -78,6 +82,6 @@ struct BaseResponseExecutionHandler: Sendable {
   }
 
   func parseExtensions() -> JSONObject? {
-    return self.responseBody["extensions"] as? JSONObject
+    return self.metadata["extensions"] as? JSONObject
   }
 }

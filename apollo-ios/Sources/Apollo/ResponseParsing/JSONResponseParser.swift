@@ -118,7 +118,7 @@ public struct JSONResponseParser: Sendable {
     data: Data
   ) async throws -> ParsedResult<Operation> {
     guard
-      let body = try? JSONSerializationFormat.deserialize(data: data) as JSONObject
+      let body = try? JSONSerializationFormat.deserializeResponseBody(data: data)
     else {
       throw JSONResponseParsingError.couldNotParseToJSON(data: data)
     }

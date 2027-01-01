@@ -40,19 +40,11 @@ public struct NetworkResponseExecutionSource: GraphQLExecutionSource, CacheKeyCo
     }
 
     func transform(_ value: any Hashable & Sendable) -> ObjectData? {
-      switch value {
-      case let object as JSONObject:
-        return ObjectData(_transformer: self, _rawData: object)
-      default: return nil
-      }
+      JSONContainer.object(value).map { ObjectData(_transformer: self, _rawData: $0) }
     }
 
     func transform(_ value: any Hashable & Sendable) -> ListData? {
-      switch value {
-      case let list as [any Hashable & Sendable]:
-        return ListData(_transformer: self, _rawData: list)
-      default: return nil
-      }
+      JSONContainer.array(value).map { ListData(_transformer: self, _rawData: $0) }
     }
   }
 }
