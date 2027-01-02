@@ -191,7 +191,7 @@ final class GraphQLResultTests: XCTestCase {
       dependentKeys: nil
     )
 
-    let merged = try result.merging(incremental)
+    let merged = try result.merging([incremental])
 
     let expected = [
       "data": [
@@ -235,7 +235,7 @@ final class GraphQLResultTests: XCTestCase {
     )
 
     // when
-    let merged = try result.merging(incremental)
+    let merged = try result.merging([incremental])
 
     let expected = [
       GraphQLError("Base Error"),
@@ -269,7 +269,7 @@ final class GraphQLResultTests: XCTestCase {
       dependentKeys: nil
     )
 
-    let merged = try result.merging(incremental)
+    let merged = try result.merging([incremental])
 
     let expected = [
       "FeatureA": true,
@@ -303,7 +303,7 @@ final class GraphQLResultTests: XCTestCase {
       dependentKeys: [try CacheKey(_jsonValue: "AnotherKey")]
     )
 
-    let merged = try result.merging(incremental)
+    let merged = try result.merging([incremental])
 
     let expected: Set<CacheKey> = [
       try CacheKey(_jsonValue: "SomeKey"),

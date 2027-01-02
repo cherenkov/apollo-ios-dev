@@ -40,41 +40,22 @@ public struct GraphQLResponse<Operation: GraphQLOperation>: Sendable {
     self.dependentKeys = dependentKeys
   }
 
-  func merging(_ incrementalResult: IncrementalGraphQLResult) throws -> GraphQLResponse<Operation> {
-    let mergedDataDict = try merge(
-      incrementalResult.data?.__data,
-      into: self.data?.__data
-    ) { currentDataDict, incrementalDataDict in
-      try currentDataDict.merging(incrementalDataDict, at: incrementalResult.path)
-    }
-    var mergedData: Operation.Data? = nil
-    if let mergedDataDict {
-      mergedData = Operation.Data(_dataDict: mergedDataDict)
-    }
+  func merging(_ incrementalResults: [IncrementalGraphQLResult]) throws -> GraphQLResponse<Operation> {
+    var mergedDataDict = self.data?.__data
+    var mergeItems: [DataDict.MergeItem] = []
+    var mergedErrors = self.errors
+    var mergedExtensions = self.extensions
+    var mergedDependentKeys = self.dependentKeys
 
-    let mergedErrors = try merge(
-      incrementalResult.errors,
-      into: self.errors
-    ) { currentErrors, incrementalErrors in
-      currentErrors + incrementalErrors
-    }
-
-    let mergedExtensions = try merge(
-      incrementalResult.extensions,
-      into: self.extensions
-    ) { currentExtensions, incrementalExtensions in
-      currentExtensions.merging(incrementalExtensions) { _, new in new }
-    }
-
-    let mergedDependentKeys = try merge(
-      incrementalResult.dependentKeys,
-      into: self.dependentKeys
-    ) { currentDependentKeys, incrementalDependentKeys in
-      currentDependentKeys.union(incrementalDependentKeys)
+    for result in incrementalResults {
+      merge(result.data?.__data, into: &mergedDataDict) { mergeItems.append(($1, result.path)) }
+      merge(result.errors, into: &mergedErrors) { $0 += $1 }
+      merge(result.extensions, into: &mergedExtensions) { $0.merge($1) { _, new in new } }
+      merge(result.dependentKeys, into: &mergedDependentKeys) { $0.formUnion($1) }
     }
 
     return GraphQLResponse(
-      data: mergedData,
+      data: try mergedDataDict.map { Operation.Data(_dataDict: try $0.merging(mergeItems)) },
       extensions: mergedExtensions,
       errors: mergedErrors,
       source: source,
@@ -84,18 +65,15 @@ public struct GraphQLResponse<Operation: GraphQLOperation>: Sendable {
 
   fileprivate func merge<T>(
     _ newValue: T?,
-    into currentValue: T?,
-    onMerge: (_ currentValue: T, _ newValue: T) throws -> T
-  ) throws -> T? {
-    switch (currentValue, newValue) {
-    case let (currentValue, nil):
-      return currentValue
+    into currentValue: inout T?,
+    onMerge: (_ currentValue: inout T, _ newValue: T) -> Void
+  ) {
+    guard let newValue else { return }
 
-    case let (.some(currentValue), .some(newValue)):
-      return try onMerge(currentValue, newValue)
-
-    case let (nil, newValue):
-      return newValue
+    if currentValue == nil {
+      currentValue = newValue
+    } else {
+      onMerge(&currentValue!, newValue)
     }
   }
 }
