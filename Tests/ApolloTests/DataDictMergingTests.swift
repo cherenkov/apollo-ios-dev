@@ -54,7 +54,7 @@ class DataDictMergingTests: XCTestCase {
 
     // then
     expect(
-      try self.subject.merging(DataDict.empty(), at: mergePath)
+      try self.subject.merging([(DataDict.empty(), mergePath)])
     ).to(throwError(DataDict.MergeError.emptyMergePath))
   }
 
@@ -66,7 +66,7 @@ class DataDictMergingTests: XCTestCase {
 
     // then
     expect(
-      try self.subject.merging(DataDict.empty(), at: mergePath)
+      try self.subject.merging([(DataDict.empty(), mergePath)])
     ).to(throwError(DataDict.MergeError.invalidPathComponentForDataType(.index(0), "DataDict")))
   }
 
@@ -79,7 +79,7 @@ class DataDictMergingTests: XCTestCase {
 
     // then
     expect(
-      try self.subject.merging(DataDict.empty(), at: mergePath)
+      try self.subject.merging([(DataDict.empty(), mergePath)])
     ).to(throwError(DataDict.MergeError.invalidPathComponentForDataType(.field("first"), "Array")))
   }
 
@@ -91,7 +91,7 @@ class DataDictMergingTests: XCTestCase {
 
     // then
     expect(
-      try self.subject.merging(DataDict.empty(), at: mergePath)
+      try self.subject.merging([(DataDict.empty(), mergePath)])
     ).to(throwError(DataDict.MergeError.cannotFindPathComponent(.field("nonexistent"))))
   }
 
@@ -104,7 +104,7 @@ class DataDictMergingTests: XCTestCase {
 
     // then
     expect(
-      try self.subject.merging(DataDict.empty(), at: mergePath)
+      try self.subject.merging([(DataDict.empty(), mergePath)])
     ).to(throwError(DataDict.MergeError.cannotFindPathComponent(.index(3))))
   }
 
@@ -116,7 +116,7 @@ class DataDictMergingTests: XCTestCase {
 
     // then
     expect(
-      try self.subject.merging(DataDict.empty(), at: mergePath)
+      try self.subject.merging([(DataDict.empty(), mergePath)])
     ).to(throwError(DataDict.MergeError.incrementalMergeNeedsDataDict))
   }
 
@@ -136,7 +136,7 @@ class DataDictMergingTests: XCTestCase {
 
     // then
     expect(
-      try self.subject.merging(mergeDataDict, at: mergePath)
+      try self.subject.merging([(mergeDataDict, mergePath)])
     ).to(throwError(DataDict.MergeError.cannotOverwriteFieldData("Animal", "NewValue")))
   }
 
@@ -156,7 +156,7 @@ class DataDictMergingTests: XCTestCase {
 
     // then
     expect(
-      try self.subject.merging(mergeDataDict, at: mergePath)
+      try self.subject.merging([(mergeDataDict, mergePath)])
     ).notTo(throwError())
   }
 
@@ -188,7 +188,7 @@ class DataDictMergingTests: XCTestCase {
     )
 
     // then
-    let data: DataDict = try self.subject.merging(mergeDataDict, at: mergePath)
+    let data: DataDict = try self.subject.merging([(mergeDataDict, mergePath)])
     
     expect(data._fulfilledFragments).to(equal([
       ObjectIdentifier(Data.self)
@@ -249,7 +249,7 @@ class DataDictMergingTests: XCTestCase {
     )
 
     // then
-    let data: DataDict = try subject.merging(mergeDataDict, at: mergePath)
+    let data: DataDict = try subject.merging([(mergeDataDict, mergePath)])
     let animal = data._data["animal"] as! DataDict
 
     expect(animal).to(equal(DataDict(
@@ -295,7 +295,7 @@ class DataDictMergingTests: XCTestCase {
     )
 
     // then
-    let data: DataDict = try self.subject.merging(mergeDataDict, at: mergePath)
+    let data: DataDict = try self.subject.merging([(mergeDataDict, mergePath)])
     let animals = data._data["animals"] as! [DataDict]
 
     expect(animals).to(haveCount(2))
@@ -323,5 +323,24 @@ class DataDictMergingTests: XCTestCase {
     ]))
   }
 
-}
+  func test__merging__givenMultipleItems_shouldMergeInOrder() throws {
+    // given
+    func object(_ data: [String: DataDict.FieldValue]) -> DataDict {
+      DataDict(data: data, fulfilledFragments: [])
+    }
 
+    // when
+    let data = try subject.merging([
+      (object(["home": object(["name": "Forest"])]), [.field("animals"), .index(0)]),
+      (object(["colour": "Orange"]), [.field("animals"), .index(1)]),
+      (object(["climate": "Cold"]), [.field("animals"), .index(0), .field("home")]),
+      // Only equal to the existing value once the previous item is merged.
+      (object(["home": object(["name": "Forest", "climate": "Cold"])]), [.field("animals"), .index(0)]),
+    ])
+
+    // then
+    let animals = data._data["animals"] as! [DataDict]
+    expect(animals[0]._data["home"] as? DataDict).to(equal(object(["name": "Forest", "climate": "Cold"])))
+    expect(animals[1]._data["colour"] as? String).to(equal("Orange"))
+  }
+}

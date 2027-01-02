@@ -156,7 +156,7 @@ public struct JSONResponseParser: Sendable {
     merging incrementalItems: [JSONObject],
     into existingResult: ParsedResult<Operation>
   ) async throws -> ParsedResult<Operation> {
-    var currentResult = existingResult.result
+    var incrementalResults: [IncrementalGraphQLResult] = []
     var currentCacheRecords = existingResult.cacheRecords
 
     for item in incrementalItems {
@@ -167,14 +167,17 @@ public struct JSONResponseParser: Sendable {
       )
       try Task.checkCancellation()
 
-      currentResult = try currentResult.merging(incrementalResult)
+      incrementalResults.append(incrementalResult)
 
       if let incrementalCacheRecords {
         currentCacheRecords?.merge(records: incrementalCacheRecords)
       }
     }
 
-    return ParsedResult(result: currentResult, cacheRecords: currentCacheRecords)
+    return ParsedResult(
+      result: try existingResult.result.merging(incrementalResults),
+      cacheRecords: currentCacheRecords
+    )
   }
 
   private func executeIncrementalItem<Operation: GraphQLOperation>(

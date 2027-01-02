@@ -65,20 +65,21 @@ extension DataDict {
     }
   }
 
-  /// Creates a new `DataDict` instance by merging the given `DataDict` into this `DataDict` at the
-  /// specified path.
-  ///
-  /// - Parameters:
-  ///   - newDataDict: The `DataDict` to merge.
-  ///   - path: The target path at which `newDataDict` should be merged.
-  /// - Returns: A new `DataDict` with the combined keys and values of this `DataDict` and `newDataDict`.
-  func merging(_ newDataDict: DataDict, at path: [PathComponent]) throws -> DataDict {
-    let value = try value(at: path)
-    guard let pathDataDict = value as? DataDict else {
-      throw MergeError.incrementalMergeNeedsDataDict
-    }
+  /// A `DataDict` to merge and the target path at which it should be merged.
+  typealias MergeItem = (dataDict: DataDict, path: [PathComponent])
 
-    let mergedData = try pathDataDict._data.merging(newDataDict._data) { current, new in
+  /// Creates a new `DataDict` instance by merging the given items into this `DataDict` in order.
+  ///
+  /// - Parameter items: The `DataDict`s to merge and their target paths.
+  /// - Returns: A new `DataDict` with the combined keys and values of this `DataDict` and the `items`.
+  func merging(_ items: [MergeItem]) throws -> DataDict {
+    var result = self
+    try result.merge(items[...], depth: 0)
+    return result
+  }
+
+  fileprivate func merging(fieldsOf newDataDict: DataDict) throws -> DataDict {
+    let mergedData = try _data.merging(newDataDict._data) { current, new in
       if !AnySendableHashable.equatableCheck(current, new) {
         throw MergeError.cannotOverwriteFieldData(current, new)
       }
@@ -86,23 +87,18 @@ extension DataDict {
       return current
     }
 
-    let mergedFulfilledFragments = pathDataDict._fulfilledFragments
+    let mergedFulfilledFragments = _fulfilledFragments
       .union(newDataDict._fulfilledFragments)
 
-    let mergedDeferredFragments = pathDataDict._deferredFragments
+    let mergedDeferredFragments = _deferredFragments
       .subtracting(newDataDict._fulfilledFragments)
       .union(newDataDict._deferredFragments)
 
-    let mergedDataDict = DataDict(
+    return DataDict(
       data: mergedData,
       fulfilledFragments: mergedFulfilledFragments,
       deferredFragments: mergedDeferredFragments
     )
-
-    var result = self
-    try result.set(value: mergedDataDict, at: path)
-
-    return result
   }
 }
 
@@ -115,50 +111,46 @@ fileprivate protocol PathComponentAccessible {
   mutating func set(value newValue: DataDict.FieldValue?, at path: PathComponent) throws
 }
 
-/// Common implementations for working with an array of path components - `[PathComponent]`.
 extension PathComponentAccessible {
-  fileprivate func value(at path: [PathComponent]) throws -> DataDict.FieldValue? {
-    switch path.headAndTail() {
-    case nil:
-      throw DataDict.MergeError.emptyMergePath
+  /// Merges the items in order, using the path component at `depth` of each item.
+  ///
+  /// Accessing and replacing a list takes time proportional to its length, so consecutive items for the same value are
+  /// merged into it together.
+  fileprivate mutating func merge(_ items: ArraySlice<DataDict.MergeItem>, depth: Int) throws {
+    var remainingItems = items
 
-    case let (head, remaining)? where remaining.isEmpty:
-      return try value(at: head)
-
-    case let (head, remaining)?:
-      switch try value(at: head) {
-      case let dict as DataDict:
-        return try dict.value(at: remaining)
-
-      case let array as [DataDict.FieldValue?]:
-        return try array.value(at: remaining)
-
-      default:
-        throw DataDict.MergeError.dataTypeNotAccessibleByPathComponent(head)
+    while let path = remainingItems.first?.path {
+      guard depth < path.count else {
+        throw DataDict.MergeError.emptyMergePath
       }
-    }
-  }
 
-  fileprivate mutating func set(value newValue: DataDict.FieldValue?, at path: [PathComponent]) throws {
-    switch path.headAndTail() {
-    case nil:
-      throw DataDict.MergeError.emptyMergePath
+      let component = path[depth]
+      let isTarget = path.count == depth + 1
+      let group = remainingItems.prefix {
+        $0.path.dropFirst(depth).first == component && ($0.path.count == depth + 1) == isTarget
+      }
+      remainingItems.removeFirst(group.count)
 
-    case let (head, remaining)? where remaining.isEmpty:
-      try set(value: newValue, at: head)
+      switch try value(at: component) {
+      case var dict as DataDict where isTarget:
+        for item in group {
+          dict = try dict.merging(fieldsOf: item.dataDict)
+        }
+        try set(value: dict, at: component)
 
-    case let (head, remaining)?:
-      switch try value(at: head) {
+      case _ where isTarget:
+        throw DataDict.MergeError.incrementalMergeNeedsDataDict
+
       case var dict as DataDict:
-        try dict.set(value: newValue, at: remaining)
-        try set(value: dict, at: head)
+        try dict.merge(group, depth: depth + 1)
+        try set(value: dict, at: component)
 
       case var array as [DataDict.FieldValue?]:
-        try array.set(value: newValue, at: remaining)
-        try set(value: array as DataDict.FieldValue, at: head)
+        try array.merge(group, depth: depth + 1)
+        try set(value: array as DataDict.FieldValue, at: component)
 
       default:
-        throw DataDict.MergeError.dataTypeNotAccessibleByPathComponent(head)
+        throw DataDict.MergeError.dataTypeNotAccessibleByPathComponent(component)
       }
     }
   }
@@ -213,18 +205,5 @@ extension Array: PathComponentAccessible where Element == DataDict.FieldValue? {
     }
 
     return index
-  }
-}
-
-/// Splits the first `PathComponent` element returning the first element and an array of all
-/// remaining elements.
-extension Array where Element == PathComponent {
-  fileprivate func headAndTail() -> (head: PathComponent, tail: [PathComponent])? {
-    guard !isEmpty else { return nil }
-
-    var tail = self
-    let head = tail.removeFirst()
-
-    return (head, tail)
   }
 }
